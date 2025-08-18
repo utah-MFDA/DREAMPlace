@@ -39,9 +39,48 @@ std::vector<std::vector<int> > _report_timing(
       if (net_id != prev)
         pl.push_back(prev = net_id);
     }
+    pl.push_back(path.slack);
   }
   return result;
 }
+
+/// Implementation of a static class method.
+/// This function is implemented only for the python api.
+///
+/// \brief report the nets (indices) on the critical paths.
+/// \param timer the OpenTimer object.
+/// \param n the maximum number of paths.
+/// \param net_name2id_map the net name to id map.
+/// \return the indices of nets on the critical paths.
+///
+std::vector<std::vector<std::string> > _report_timing_nodes(
+    ot::Timer& timer, int n) {
+
+  // The return object is the list of net indices.
+  std::vector<std::vector<std::string> > result;
+
+  // Report the first several paths of the critical ones.
+  // Note that a path is actually a derived class of std::list<ot::Point>.
+  // A Point object contains the corresponding pin.
+  // Report timing using the timer object.
+  const auto& paths = timer.report_timing(n);
+  if (paths.empty()) {
+    dreamplacePrint(kWARN, "report_timing: no critical path found\n");
+    return result;
+  }
+  for (auto& path : paths) {
+    result.emplace_back();
+    auto& pl = result.back();
+    for (auto& point : path) {
+      auto name = point.pin.name();
+      
+      pl.push_back(name);
+    }
+    // pl.push_back(std::to_string(path.slack));
+  }
+  return result;
+}
+
 
 ///
 /// \brief Parse a list of arguments and return a timer.
@@ -124,7 +163,9 @@ auto _report_tns_rf(ot::Timer& timer, bool tran) {
 auto _report_tns_el_rf(ot::Timer& timer, bool split, bool tran) {
   return timer.report_tns(static_cast<ot::Split>(split), static_cast<ot::Tran>(tran)).value_or(std::nanf(""));
 }
-
+auto _report_fep(ot::Timer& timer) {
+  return timer.report_fep();
+}
 ///
 /// \brief report wns with early/late or rise/fall
 /// \param split binary number determining Split::MIN, Splot::MAX.
@@ -197,11 +238,13 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
       .def("report_wns_el_rf", &DREAMPLACE_NAMESPACE::_report_wns_el_rf)
       .def("report_at", &DREAMPLACE_NAMESPACE::_report_at)
       .def("report_slack", &DREAMPLACE_NAMESPACE::_report_slack)
+      .def("report_fep", &DREAMPLACE_NAMESPACE::_report_fep)
       ;
 
   m.def("forward", &DREAMPLACE_NAMESPACE::TimingCpp::forward, "Report timing forward");
   m.def("update_net_weights", &DREAMPLACE_NAMESPACE::TimingCpp::update_net_weights, "Update net weights");
   m.def("evaluate_slack", &DREAMPLACE_NAMESPACE::TimingCpp::evaluate_slack, "Evaluate nets hpwl");
   m.def("report_timing", &DREAMPLACE_NAMESPACE::_report_timing, "Report timing paths");
+  m.def("report_timing_nodes", &DREAMPLACE_NAMESPACE::_report_timing_nodes, "Report timing paths");
   m.def("io_forward", &DREAMPLACE_NAMESPACE::_timing_io_forward, "Timing IO function parsing constraint files");
 }

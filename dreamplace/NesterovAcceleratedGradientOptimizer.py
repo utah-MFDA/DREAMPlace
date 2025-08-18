@@ -72,9 +72,11 @@ class NesterovAcceleratedGradientOptimizer(Optimizer):
             loss = closure()
 
         for group in self.param_groups:
+            
             obj_and_grad_fn = self.obj_and_grad_fn
             constraint_fn = self.constraint_fn
             for i, p in enumerate(group['params']):
+                
                 if p.grad is None:
                     continue
                 if not group['u_k']:
@@ -98,6 +100,7 @@ class NesterovAcceleratedGradientOptimizer(Optimizer):
                     group['obj_k_1'].append(obj.data.clone())
                 a_k = group['a_k'][i]
                 v_k_1 = group['v_k_1'][i]
+                
                 g_k_1 = group['g_k_1'][i]
                 obj_k_1 = group['obj_k_1'][i]
                 if not group['alpha_k']:
@@ -107,7 +110,6 @@ class NesterovAcceleratedGradientOptimizer(Optimizer):
                 if group['v_kp1'][i] is None:
                     group['v_kp1'][i] = torch.autograd.Variable(torch.zeros_like(v_k), requires_grad=True)
                 v_kp1 = group['v_kp1'][i]
-
                 # line search with alpha_k as hint
                 a_kp1 = (1 + (4*a_k.pow(2)+1).sqrt()) / 2
                 coef = (a_k-1) / a_kp1
@@ -116,7 +118,9 @@ class NesterovAcceleratedGradientOptimizer(Optimizer):
                 max_backtrack_cnt = 10
 
                 #ttt = time.time()
+                tmp_i = 0
                 while True:
+                    tmp_i += 1
                     #with torch.autograd.profiler.profile(use_cuda=True) as prof:
                     u_kp1 = v_k - alpha_k*g_k
                     #constraint_fn(u_kp1)
@@ -124,7 +128,6 @@ class NesterovAcceleratedGradientOptimizer(Optimizer):
                     # make sure v_kp1 subjects to constraints
                     # g_kp1 must correspond to v_kp1
                     constraint_fn(v_kp1)
-
                     f_kp1, g_kp1 = obj_and_grad_fn(v_kp1)
 
                     #tt = time.time()

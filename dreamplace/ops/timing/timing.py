@@ -90,13 +90,14 @@ class TimingOpt(nn.Module):
                  netpin_start, net_name2id_map, pin_name2id_map,
                  pin2node_map, pin_offset_x, pin_offset_y,
                  net_criticality, net_criticality_deltas,
-                 net_weights, net_weight_deltas,
+                 net_weights, net_weight_deltas, pin2pin_net_weight,
                  wire_resistance_per_micron,
                  wire_capacitance_per_micron,
                  net_weighting_scheme,
                  momentum_decay_factor,
                  scale_factor, lef_unit, def_unit,
-                 ignore_net_degree):
+                 ignore_net_degree, 
+                 pin2pin_max_weight, pin2pin_min_weight, pin2pin_accumulate_weight):
         """
         @brief Initialize the feedback module that inherits from the
          base neural network module in torch framework.
@@ -142,6 +143,10 @@ class TimingOpt(nn.Module):
         self.wire_capacitance_per_micron = wire_capacitance_per_micron
         self.net_weighting_scheme = net_weighting_scheme
         self.momentum_decay_factor = momentum_decay_factor
+        self.pin2pin_net_weight = pin2pin_net_weight
+        self.pin2pin_max_weight = pin2pin_max_weight
+        self.pin2pin_min_weight = pin2pin_min_weight
+        self.pin2pin_accumulate_weight = pin2pin_accumulate_weight
 
         # The scale factor is important, together with the lef/def unit.
         # Since we require the actual wire-length evaluation (microns) to
@@ -178,7 +183,15 @@ class TimingOpt(nn.Module):
         return timing_cpp.report_timing(
             self.timer.raw_timer, n,
             self.net_name2id_map)
-    
+
+    def report_timing_nodes(self, n=1):
+        """
+        @brief call the underlying cpp core of report_timing function.
+        @param n the maximum number of paths to be reported.
+        """
+        return timing_cpp.report_timing_nodes(
+            self.timer.raw_timer, n)
+
     def update_net_weights(self, max_net_weight=np.inf, n=1):
         """
         @brief update net weights of placedb
@@ -187,6 +200,7 @@ class TimingOpt(nn.Module):
         """
         if self.net_weighting_scheme == "adams": scm = 0
         elif self.net_weighting_scheme == "lilith": scm = 1
+        elif self.net_weighting_scheme == "pin2pin": scm = 2
         else:
             logging.warning("unsupported net-weighting scheme %r" % \
                 (self.net_weighting_scheme))
@@ -194,15 +208,18 @@ class TimingOpt(nn.Module):
         return timing_cpp.update_net_weights(
             self.timer.raw_timer, n,
             self.net_name2id_map,
+            self.pin_name2id_map,
             torch.from_numpy(self.net_criticality),
             torch.from_numpy(self.net_criticality_deltas),
             torch.from_numpy(self.net_weights),
             torch.from_numpy(self.net_weight_deltas),
             torch.from_numpy(self.degree_map),
+            self.pin2pin_net_weight,
             scm, # Pass integers instead of strings.
             self.momentum_decay_factor,
             max_net_weight, # -1 indicates infinity upper bound
-            self.ignore_net_degree
+            self.ignore_net_degree,
+            self.pin2pin_max_weight, self.pin2pin_min_weight, self.pin2pin_accumulate_weight
             )
 
     def evaluate_slack(self):
@@ -216,3 +233,4 @@ class TimingOpt(nn.Module):
             self.pin_name2id_map,
             torch.from_numpy(slack))
         return slack
+

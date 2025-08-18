@@ -36,6 +36,8 @@ class EvalMetrics (object):
         self.tns = None
         self.wns = None
         self.eval_time = None
+        self.nvp = None
+        self.tns_elw = None
 
     def __str__(self):
         """
@@ -82,12 +84,17 @@ class EvalMetrics (object):
             content += ", PinOverflow %.6E" % (self.pin_utilization)
         if self.gamma is not None:
             content += ", gamma %.6E" % (self.gamma)
+        if self.tns_elw is not None:
+            content += ", TNS_elw %.6f (1e+5 ps)" % (self.tns_elw)
         if self.tns is not None:
             content += ", TNS %.6f (1e+5 ps)" % (self.tns)
         if self.wns is not None:
             content += ", WNS %.6f (1e+3 ps)" % (self.wns)
+        if self.nvp is not None:
+            content += ", NVP %4d" % (self.nvp)
         if self.eval_time is not None:
             content += ", time %.3fms" % (self.eval_time*1000)
+
 
         return content
 

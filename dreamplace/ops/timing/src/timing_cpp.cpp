@@ -373,17 +373,23 @@ template <typename T>
 void updateNetWeightCppLauncher(
     ot::Timer& timer, int n,
     const _timing_impl::string2index_map_type& net_name2id_map,
+    const _timing_impl::string2index_map_type& pin_name2id_map,
     T* net_criticality, T* net_criticality_deltas,
     T* net_weights, T* net_weight_deltas, const int* degree_map,
+    pybind11::dict& pin2pin_net_weight,
     int net_weighting_scheme, T momentum_decay_factor,
-    T max_net_weight, int ignore_net_degree, int num_threads) {
+    T max_net_weight, int ignore_net_degree, int num_threads, 
+    int pin2pin_max_weight, int pin2pin_min_weight, double pin2pin_accumulate_weight) {
 #define SELECT_SCHEME(angel)                         \
   NetWeighting<T, NetWeightingScheme::angel>::apply( \
       timer, n, net_name2id_map,                     \
+      pin_name2id_map,                               \
       net_criticality, net_criticality_deltas,       \
       net_weights, net_weight_deltas, degree_map,    \
+      pin2pin_net_weight,                            \
       momentum_decay_factor, max_net_weight,         \
-      ignore_net_degree, num_threads)
+      ignore_net_degree, num_threads,                \
+      pin2pin_max_weight, pin2pin_min_weight, pin2pin_accumulate_weight)
   // Apply the net-weighting algorithm.
   switch (net_weighting_scheme) {
     case 0:
@@ -392,6 +398,8 @@ void updateNetWeightCppLauncher(
     case 1:
       SELECT_SCHEME(LILITH);
       break;
+    case 2:
+      SELECT_SCHEME(PIN2PIN);
     default:
       // WARNING: unsupported net-weighting scheme. Do nothing.
       // Do not report a warning since it has been done in python.
@@ -405,11 +413,14 @@ void updateNetWeightCppLauncher(
 void TimingCpp::update_net_weights(
     ot::Timer& timer, int n,
     const _timing_impl::string2index_map_type& net_name2id_map,
+    const _timing_impl::string2index_map_type& pin_name2id_map,
     torch::Tensor net_criticality, torch::Tensor net_criticality_deltas,
     torch::Tensor net_weights, torch::Tensor net_weight_deltas,
     torch::Tensor degree_map,
+    pybind11::dict& pin2pin_net_weight,
     int net_weighting_scheme, double momentum_decay_factor,
-    double max_net_weight, int ignore_net_degree) {
+    double max_net_weight, int ignore_net_degree,
+    int pin2pin_max_weight, int pin2pin_min_weight, double pin2pin_accumulate_weight) {
   // Check torch tensors.
   CHECK_FLAT_CPU(net_criticality);
   CHECK_CONTIGUOUS(net_criticality);
@@ -425,17 +436,19 @@ void TimingCpp::update_net_weights(
       [&] {
         updateNetWeightCppLauncher<scalar_t>(
             timer, n,
-            net_name2id_map,
+            net_name2id_map, pin_name2id_map,
             DREAMPLACE_TENSOR_DATA_PTR(net_criticality, scalar_t),
             DREAMPLACE_TENSOR_DATA_PTR(net_criticality_deltas, scalar_t),
             DREAMPLACE_TENSOR_DATA_PTR(net_weights, scalar_t),
             DREAMPLACE_TENSOR_DATA_PTR(net_weight_deltas, scalar_t),
             DREAMPLACE_TENSOR_DATA_PTR(degree_map, int),
+            pin2pin_net_weight,
             net_weighting_scheme,
             static_cast<scalar_t>(momentum_decay_factor),
             static_cast<scalar_t>(max_net_weight),
             ignore_net_degree,
-            at::get_num_threads());
+            at::get_num_threads(),
+            pin2pin_max_weight, pin2pin_min_weight, pin2pin_accumulate_weight);
       });
 }
 

@@ -31,7 +31,7 @@ import dreamplace.ops.rudy.rudy as rudy
 import dreamplace.ops.pin_utilization.pin_utilization as pin_utilization
 import dreamplace.ops.nctugr_binary.nctugr_binary as nctugr_binary
 import dreamplace.ops.adjust_node_area.adjust_node_area as adjust_node_area
-
+import dreamplace.ops.pin2pin_attraction.pin2pin_attraction as pin2pin_attraction
 
 class PreconditionOp:
     """Preconditioning engine is critical for convergence.
@@ -178,6 +178,7 @@ class PlaceObj(nn.Module):
         self.data_collections = data_collections
         self.op_collections = op_collections
         self.global_place_params = global_place_params
+        self.pin2pin_weight = params.pin2pin_weight
 
         self.gpu = params.gpu
         self.data_collections = data_collections
@@ -237,6 +238,11 @@ class PlaceObj(nn.Module):
             self.num_bins_x,
             self.num_bins_y,
             name=name)
+        if params.pin2pin_net_weighting:
+            self.op_collections.pin2pin_net_weight_op = self.build_pin2pin_net_weight(
+                params, placedb, self.data_collections,
+                self.op_collections.pin_pos_op
+            )
         ### build multiple density op for multi-electric field
         if len(self.placedb.regions) > 0:
             self.op_collections.fence_region_density_ops, self.op_collections.fence_region_density_merged_op, self.op_collections.fence_region_density_overflow_merged_op = self.build_multi_fence_region_density_op()
@@ -303,6 +309,13 @@ class PlaceObj(nn.Module):
         else:
             result = torch.add(self.wirelength, self.density, alpha=(self.density_factor * self.density_weight).item())
 
+        if self.params.pin2pin_net_weighting:
+            self.pin2pin_net_weight = self.op_collections.pin2pin_net_weight_op(pos)
+            
+            # if self.pin2pin_net_weight > 0:
+            #     self.pin2pin_weight += 0.001
+            result = torch.add(result, self.pin2pin_net_weight, alpha=self.pin2pin_weight)
+            
         return result
 
     def obj_and_grad_fn_old(self, pos_w, pos_g=None, admm_multiplier=None):
@@ -458,7 +471,6 @@ class PlaceObj(nn.Module):
             pin_mask=data_collections.pin_mask_ignore_fixed_macros,
             gamma=self.gamma,
             algorithm='merged')
-
         # wirelength for position
         def build_wirelength_op(pos):
             return wirelength_for_pin_op(pin_pos_op(pos))
@@ -504,6 +516,19 @@ class PlaceObj(nn.Module):
             #logging.debug("update gamma to %g" % (wirelength_for_pin_op.gamma.data))
 
         return build_wirelength_op, build_update_gamma_op
+
+    def build_pin2pin_net_weight(self, params, placedb, data_collections,
+                                    pin_pos_op):
+        
+        pin2pin_attraction_op = pin2pin_attraction.Pin2PinAttraction(
+            pin2pin_net_weight=placedb.pin2pin_net_weight,
+            pin_mask=data_collections.pin_mask_ignore_fixed_macros,
+            pairs=data_collections.pairs,
+            weights=data_collections.weights,
+            length=placedb.length)
+        def build_pin2pin_op(pos):
+            return pin2pin_attraction_op(pin_pos_op(pos))
+        return build_pin2pin_op
 
     def build_density_overflow(self, params, placedb, data_collections,
                                num_bins_x, num_bins_y):
@@ -872,7 +897,7 @@ class PlaceObj(nn.Module):
 
         update_density_weight_op = {"hpwl":update_density_weight_op_hpwl,
                                     "overflow": update_density_weight_op_overflow}[algo]
-
+        # pdb.set_trace()
         return update_density_weight_op
 
     def base_gamma(self, params, placedb):

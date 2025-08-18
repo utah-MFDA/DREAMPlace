@@ -23,9 +23,6 @@ __device__ void warpReduce(/*volatile*/ T *sdata, int tid, V comp)
 }
 
 /**
-* 优化：解决了 reduce3 中存在的多余同步操作（每个warp默认自动同步）。
-* globalInputData  输入数据，位于全局内存
-* globalOutputData 输出数据，位于全局内存
 * n length of array 
 * ref reference value 
 * comp compare function which returns the target element 
@@ -35,7 +32,6 @@ __global__ void reduce4(T *globalInputData, T *globalOutputData, int n, T ref, V
 {
 	__shared__ T sdata[BlockSize];
 
-	// 坐标索引
 	int tid = threadIdx.x;
 	int index = blockIdx.x*(blockDim.x * 2) + threadIdx.x;
 	int indexWithOffset = index + blockDim.x;
@@ -52,7 +48,6 @@ __global__ void reduce4(T *globalInputData, T *globalOutputData, int n, T ref, V
 
 	__syncthreads();
 
-	// 在共享内存中对每一个块进行规约计算
 	for (int s = blockDim.x / 2; s > 0; s >>= 1)
 	{
 		if (tid < s) 
@@ -67,7 +62,6 @@ __global__ void reduce4(T *globalInputData, T *globalOutputData, int n, T ref, V
     //    warpReduce(sdata, tid, comp);
     //}
 
-	// 把计算结果从共享内存写回全局内存
 	if (tid == 0) 
     {
         globalOutputData[blockIdx.x] = sdata[0];
