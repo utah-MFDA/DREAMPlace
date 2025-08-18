@@ -210,6 +210,11 @@ class WeightedAverageWirelengthMergedFunction(Function):
             torch.cuda.synchronize()
         logger.debug("wirelength backward %.3f ms" %
                      ((time.time() - tt) * 1000))
+        
+        # with open("tmp_plot/wirelength_grad", "a+") as f:
+        #     f.write(str(output.norm().item()) + '\n')
+        # print("wirelength grad: ", torch.sum(output.norm()), output, torch.norm(output, p=float('inf')))
+
         return output, None, None, None, None, None, None, None
 
 

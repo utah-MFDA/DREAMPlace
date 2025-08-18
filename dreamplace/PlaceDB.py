@@ -121,6 +121,9 @@ class PlaceDB (object):
         self.max_net_weight = None # maximum net weight in timing opt
         self.dtype = None
 
+        self.pin2pin_net_weight = {}
+        self.length = [0]
+
     def scale_pl(self, shift_factor, scale_factor):
         """
         @brief scale placement solution only

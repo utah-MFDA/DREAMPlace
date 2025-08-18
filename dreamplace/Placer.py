@@ -30,6 +30,14 @@ def place(params):
     @param params parameters
     """
 
+    if params.show_important_info:
+        logging.info(f" plot_flag: {params.plot_flag}, \n \
+                        gpu: {params.gpu}, \n \
+                        timing_opt: {params.timing_opt_flag}, \n \
+                        pin2pin_net_weighting: {params.pin2pin_net_weighting}, \n \
+                        timing_eval_flag: {params.timing_eval_flag}")
+        pdb.set_trace()
+
     assert (not params.gpu) or configure.compile_configurations["CUDA_FOUND"] == 'TRUE', \
             "CANNOT enable GPU without CUDA compiled"
 
@@ -43,7 +51,7 @@ def place(params):
     # Read timing constraints provided in the benchmarks into out timing analysis
     # engine and then pass the timer into the placement core.
     timer = None
-    if params.timing_opt_flag:
+    if params.timing_opt_flag or params.timing_eval_flag:
         tt = time.time()
         timer = Timer.Timer()
         timer(params, placedb)
@@ -160,9 +168,6 @@ def place(params):
 
     return metrics
 
-
-    return metrics
-
 if __name__ == "__main__":
     """
     @brief main function to invoke the entire placement flow.
@@ -189,5 +194,6 @@ if __name__ == "__main__":
 
     # run placement
     tt = time.time()
-    place(params)
+    metrics = place(params)
+    
     logging.info("placement takes %.3f seconds" % (time.time() - tt))

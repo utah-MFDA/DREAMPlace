@@ -62,11 +62,14 @@ public:
   static void update_net_weights(
     ot::Timer& timer, int n,
     const _timing_impl::string2index_map_type& net_name2id_map,
+    const _timing_impl::string2index_map_type& pin_name2id_map,
     torch::Tensor net_criticality, torch::Tensor net_criticality_deltas,
     torch::Tensor net_weights, torch::Tensor net_weight_deltas,
     torch::Tensor degree_map,
-    int net_weighting_scheme, double max_net_weight,
-    double momentum_decay_factor, int ignore_net_degree);
+    pybind11::dict& pin2pin_net_weight,
+    int net_weighting_scheme, double momentum_decay_factor,
+    double max_net_weight, int ignore_net_degree,
+    int pin2pin_max_weight, int pin2pin_min_weight, double pin2pin_accumulate_weight);
 
   ///
   /// \brief Compute pin slack at once.

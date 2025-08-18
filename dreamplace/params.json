@@ -305,5 +305,41 @@
 "macro_halo_y": {
     "description": "vertical halo around movable macros",
     "default": 0
+    },
+"pin2pin_net_weighting": {
+    "description": "whether use pin2pin net weight scheme for timing opt",
+    "default": 0
+    },
+"timing_eval_flag": {
+    "description": "whether enable timing evaluation",
+    "default": 0
+    },
+"show_important_info": {
+    "description": "whether show important information",
+    "default": 0
+    },
+"pin2pin_weight": {
+    "description": "multiplier for pin2pin net weight",
+    "default": 0.000025
+    },    
+"start_iter": {
+    "description": "when to start pin2pin timing opt",
+    "default": 500
+    },
+"min_stop_iter": {
+    "description": "the minimum iteration for convergence check",
+    "default": 700
+    },
+"pin2pin_max_weight": {
+    "description": "the maximum pin2pin weight",
+    "default": 50
+    },
+"pin2pin_min_weight": {
+    "description": "the minimum pin2pin weight",
+    "default": 10
+    },
+"pin2pin_accumulate_weight": {
+    "description": "the added number when adding an extra path",
+    "default": 0.2
     }
 }

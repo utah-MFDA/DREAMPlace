@@ -57,6 +57,11 @@ class PlaceDataCollection(object):
 
             self.node_size_x = torch.from_numpy(placedb.node_size_x).to(device)
             self.node_size_y = torch.from_numpy(placedb.node_size_y).to(device)
+
+            k = 500000
+            self.pairs = torch.zeros(2*k, dtype=torch.int32, device=device)
+            self.weights = torch.zeros(k, dtype=torch.float32, device=device)
+
             # original node size for legalization, since they will be adjusted in global placement
             if params.routability_opt_flag:
                 self.original_node_size_x = self.node_size_x.clone()
@@ -403,7 +408,7 @@ class BasicPlace(nn.Module):
         # rectilinear minimum steiner tree wirelength from flute
         # can only be called once
         #self.op_collections.rmst_wl_op = self.build_rmst_wl(params, placedb, self.op_collections.pin_pos_op, torch.device("cpu"))
-        if params.timing_opt_flag:
+        if params.timing_opt_flag or params.timing_eval_flag:
             self.op_collections.timing_op = self.build_timing_op(params, placedb, timer)
         # legality check
         self.op_collections.legality_check_op = self.build_legality_check(
@@ -585,6 +590,7 @@ class BasicPlace(nn.Module):
             placedb.net_criticality_deltas,
             placedb.net_weights,
             placedb.net_weight_deltas,
+            placedb.pin2pin_net_weight,
             wire_resistance_per_micron=params.wire_resistance_per_micron,
             wire_capacitance_per_micron=params.wire_capacitance_per_micron,
             net_weighting_scheme=params.net_weighting_scheme,
@@ -592,7 +598,10 @@ class BasicPlace(nn.Module):
             scale_factor=params.scale_factor,
             lef_unit=placedb.rawdb.lefUnit(),
             def_unit=placedb.rawdb.defUnit(),
-            ignore_net_degree=params.ignore_net_degree)
+            ignore_net_degree=params.ignore_net_degree,
+            pin2pin_max_weight=params.pin2pin_max_weight,
+            pin2pin_min_weight=params.pin2pin_min_weight,
+            pin2pin_accumulate_weight=params.pin2pin_accumulate_weight)
 
     def build_legality_check(self, params, placedb, data_collections, device):
         """

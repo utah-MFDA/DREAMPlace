@@ -262,6 +262,9 @@ class ElectricPotentialFunction(Function):
         if grad_pos.is_cuda:
             torch.cuda.synchronize()
         logger.debug("density backward %.3f ms" % ((time.time() - tt) * 1000))
+        # with open("tmp_plot/density_grad", "a+") as f:
+        #     f.write(str(output.norm().item()) + '\n')
+        # print("density grad: ", torch.sum(output.norm()), output, torch.norm(output, p=float('inf')))
         return output, \
             None, None, None, None, \
             None, None, None, None, \

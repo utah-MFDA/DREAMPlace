@@ -28,7 +28,6 @@ import EvalMetrics
 import pdb
 import dreamplace.ops.fence_region.fence_region as fence_region
 
-
 class NonLinearPlace(BasicPlace.BasicPlace):
     """
     @brief Nonlinear placement engine.
@@ -52,10 +51,12 @@ class NonLinearPlace(BasicPlace.BasicPlace):
         """
         iteration = 0
         all_metrics = []
-        if params.timing_opt_flag:
+        if params.timing_opt_flag or params.timing_eval_flag:
             timing_op = self.op_collections.timing_op
             time_unit = timing_op.timer.time_unit()
 
+        # self.net_weights_ref = placedb.net_weights.copy()
+        # self.net_weights_his = placedb.net_weights.copy()
         # global placement
         if params.global_place_flag:
 
@@ -212,7 +213,7 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                             # if(stop_mask is not None):
                             #     stop_mask.copy_(cur_metric.overflow < params.stop_overflow)
 
-                            if Lgamma_step > 100 and (
+                            if Lgamma_step > params.min_stop_iter and (
                                 ### for fence region, the outer cell overflow decides the stopping of GP
                                 (
                                     cur_metric.overflow[-1] < params.stop_overflow
@@ -220,10 +221,11 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                                 )
                                 or cur_metric.max_density[-1] < params.target_density
                             ):
-                                logging.debug(
-                                    "Lgamma stopping criteria: %d > 100 and (( %g < 0.1 and %g > %g ) or %g < 1.0)"
+                                logging.info(
+                                    "Lgamma stopping criteria: %d > %d and (( %g < 0.1 and %g > %g ) or %g < 1.0)"
                                     % (
                                         Lgamma_step,
+                                        params.min_stop_iter,
                                         cur_metric.overflow[-1],
                                         cur_metric.hpwl,
                                         prev_metric.hpwl,
@@ -256,7 +258,7 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                                 cur_metric.overflow[-1] < params.stop_overflow
                                 and cur_metric.hpwl > prev_metric.hpwl
                             ) or cur_metric.max_density[-1] < 1.0:
-                                logging.debug(
+                                logging.info(
                                     "Llambda stopping criteria: %d and (( %g < 0.1 and %g > %g ) or %g < 1.0)"
                                     % (
                                         Llambda_density_weight_step,
@@ -287,7 +289,7 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                             prev_avg_obj /= moving_avg_window
                             threshold = 0.999
                             if cur_avg_obj >= prev_avg_obj * threshold:
-                                logging.debug(
+                                logging.info(
                                     "Lsub stopping criteria: %d and %g > %g * %g"
                                     % (Lsub_step, cur_avg_obj, prev_avg_obj, threshold)
                                 )
@@ -295,7 +297,7 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                     return False
 
                 def one_descent_step(
-                    Lgamma_step, Llambda_density_weight_step, Lsub_step, iteration, metrics, stop_mask=None
+                    Lgamma_step, Llambda_density_weight_step, Lsub_step, iteration, metrics, to_plot_pins, pin_ids, stop_mask=None
                 ):
                     t0 = time.time()
 
@@ -361,17 +363,15 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                                 pos.data.masked_scatter_(mask, pos_bk[mask])
                     else:
                         optimizer.step()
-
-                    logging.info("optimizer step %.3f ms" % ((time.time() - t3) * 1000))
+                    # logging.info("optimizer step %.3f ms" % ((time.time() - t3) * 1000))
 
                     # Perform timing-opt.
                     if params.global_place_flag and params.timing_opt_flag and \
                         params.enable_net_weighting and \
-                        iteration > 500 and iteration % 15 == 0:
+                        iteration > params.start_iter and iteration % 15 == 0:
                         # Take the timing operator from the operator collections.
                         cur_pos = self.pos[0].data.clone().cpu().numpy()
-                        # The timing operator has already integrated timer as its
-                        # instance variable, so it only takes one argument.
+                        
                         timing_op(self.pos[0].data.clone().cpu())
                         timing_op.timer.update_timing()
                         npaths = max(1, int(placedb.num_nets * 0.03))
@@ -379,21 +379,38 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                         # Report timing step.
                         # Temporary solution: modify net weights
                         beg = time.time()
+
                         timing_op.update_net_weights(
                             max_net_weight=placedb.max_net_weight,
                             n=npaths)
+
                         if self.device != torch.device("cpu"):
                             # Copy weights from placedb.net_weights to device.
                             self.data_collections.net_weights.copy_(
                                 torch.from_numpy(placedb.net_weights))
+                            def update_tensors(new_dict):
+                                new_keys = []
+                                new_values = list(new_dict.values())
+                                
+                                for key in new_dict.keys():
+                                    new_keys.extend(key)  
+                                
+                                current_length = len(new_values)  
+                                flat_keys_tensor = torch.tensor(new_keys, dtype=torch.int32, device=self.device)
+                                self.data_collections.pairs[:2 * current_length] = flat_keys_tensor
+                                
+                                self.data_collections.weights[:current_length] = torch.tensor(new_values, dtype=torch.float32, device=self.device)
+
+                                return current_length
+                            placedb.length[0] = update_tensors(placedb.pin2pin_net_weight)
+                            
                         logging.info("net-weight update step %.3f ms" % \
                             ((time.time() - beg) * 1000))
 
-                        # Report tns and wns in each timing feedback call.
-                        # Note that OpenTimer considers early,late,rise,fall for tns/wns.
-                        # The following values are for reference.
+
                         cur_metric.tns = timing_op.timer.report_tns_elw(split=1) / (time_unit * 1e17)
                         cur_metric.wns = timing_op.timer.report_wns(split=1) / (time_unit * 1e15)
+                        cur_metric.nvp = timing_op.timer.raw_timer.report_fep()
 
                     # nesterov has already computed the objective of the next step
                     if optimizer_name.lower() == "nesterov":
@@ -401,6 +418,7 @@ class NonLinearPlace(BasicPlace.BasicPlace):
 
                     # actually reports the metric before step
                     logging.info(cur_metric)
+                    # self.plot(params, placedb, iteration, self.pos[0].data.clone().cpu().numpy())
                     # record the best outer cell overflow
                     if best_metric[0] is None or best_metric[0].overflow[-1] > cur_metric.overflow[-1]:
                         best_metric[0] = cur_metric
@@ -409,7 +427,9 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                         else:
                             best_pos[0].data.copy_(self.pos[0].data)
 
-                    logging.info("full step %.3f ms" % ((time.time() - t0) * 1000))
+                    # logging.info("full step %.3f ms" % ((time.time() - t0) * 1000))
+
+                    return pin_ids
 
                 def check_plateau(x, window=10, threshold=0.001):
                     if len(x) < window:
@@ -459,7 +479,6 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                     pos, placedb, shrink_factor=1, noise_intensity=1, mode="random", iteration=1
                 ):
                     if mode == "random":
-                        # print(pos[: placedb.num_movable_nodes].mean())
                         xc = pos[: placedb.num_movable_nodes].data.mean()
                         yc = pos.data[
                             placedb.num_nodes : placedb.num_nodes + placedb.num_movable_nodes
@@ -486,7 +505,6 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                         pos.data[
                             num_nodes + num_movable_nodes : num_nodes + num_movable_nodes + num_fixed_nodes
                         ] = fixed_pos_y
-                        # print(pos[: placedb.num_movable_nodes].mean())
                     else:
                         raise NotImplementedError
 
@@ -507,6 +525,8 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                 stop_placement = 0
                 last_perturb_iter = -min_perturb_interval
                 perturb_counter = 0
+                to_plot_pins = []
+                pin_ids = []
 
                 for Lgamma_step in range(model.Lgamma_iteration):
                     Lgamma_metrics.append([])
@@ -536,8 +556,8 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                                     "possible DIVERGENCE detected, roll back to the best position recorded"
                                 )
 
-                            one_descent_step(
-                                Lgamma_step, Llambda_density_weight_step, Lsub_step, iteration, Lsub_metrics
+                            pin_ids = one_descent_step(
+                                Lgamma_step, Llambda_density_weight_step, Lsub_step, iteration, Lsub_metrics, to_plot_pins, pin_ids
                             )
 
                             if len(placedb.regions) == 0:
@@ -580,6 +600,7 @@ class NonLinearPlace(BasicPlace.BasicPlace):
 
                             iteration += 1
                             # stopping criteria
+                            
                             if Lsub_stop_criterion(
                                 Lgamma_step, Llambda_density_weight_step, Lsub_step, Lsub_metrics
                             ):
@@ -771,7 +792,7 @@ class NonLinearPlace(BasicPlace.BasicPlace):
 
             # perform an additional timing analysis on the legalized solution. 
             # sta after legalization is not needed anymore.
-            if params.timing_opt_flag:
+            if params.timing_opt_flag or params.timing_eval_flag:
                 logging.info("additional sta after legalization")
                 timing_op = self.op_collections.timing_op
      
@@ -785,6 +806,7 @@ class NonLinearPlace(BasicPlace.BasicPlace):
                 # The following values are for reference.
                 cur_metric.tns = timing_op.timer.report_tns_elw(split=1) / (time_unit * 1e17)
                 cur_metric.wns = timing_op.timer.report_wns(split=1) / (time_unit * 1e15)
+                cur_metric.nvp = timing_op.timer.raw_timer.report_fep()
 
             logging.info(cur_metric)
             iteration += 1
@@ -819,4 +841,6 @@ class NonLinearPlace(BasicPlace.BasicPlace):
         # plot placement
         if params.plot_flag:
             self.plot(params, placedb, iteration, cur_pos)
+
+        # self.plot(params, placedb, iteration, self.pos[0].data.clone().cpu().numpy())
         return all_metrics
